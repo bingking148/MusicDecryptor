@@ -128,6 +128,10 @@ function bindControls() {
   $("#btnUpdateNow").addEventListener("click", installUpdate);
   $("#btnUpdateLater").addEventListener("click", dismissUpdate);
   $("#btnSaveSettings").addEventListener("click", () => saveSettings(true));
+  $("#btnClearUpdateProxy").addEventListener("click", async () => {
+    $("#setUpdateProxy").value = "";
+    if (await saveSettings(false)) toast("ok", "已恢复默认代理", "检查更新和下载安装包会使用 http://127.0.0.1:7897。");
+  });
   $$("[data-theme-choice]").forEach((button) => button.addEventListener("click", () => setTheme(button.dataset.themeChoice, false)));
 
   $("#btnClearHistory").addEventListener("click", clearHistory);
@@ -202,6 +206,7 @@ async function loadSettings() {
     $("#setLibrary").value = normalizeUserPath(settings.libraryDir || "");
     $("#setPlaylist").value = normalizeUserPath(settings.playlistDir || "");
     $("#setOrganizePrompt").checked = !!settings.organizePrompt;
+    $("#setUpdateProxy").value = settings.updateProxy || "";
     $("#setRecursive").checked = settings.recursive ?? true;
     $("#setSkipExisting").checked = settings.skipExisting ?? true;
     $("#setKeepStructure").checked = settings.keepStructure ?? true;
@@ -230,9 +235,11 @@ async function saveSettings(showToast) {
     libraryDir: cleanPathInput($("#setLibrary")),
     playlistDir: cleanPathInput($("#setPlaylist")),
     organizePrompt: $("#setOrganizePrompt").checked,
+    updateProxy: $("#setUpdateProxy").value.trim(),
   };
   try {
     state.settings = await app.SaveSettings(payload);
+    $("#setUpdateProxy").value = state.settings?.updateProxy || "";
     if (!state.running) {
       $("#optRecursive").checked = payload.recursive;
       $("#optSkipExisting").checked = payload.skipExisting;
@@ -242,8 +249,10 @@ async function saveSettings(showToast) {
     }
     if (window.musicLibrary) window.musicLibrary.onSettingsSaved();
     if (showToast) toast("ok", "设置已保存", "新任务将使用这些默认选项。");
+    return true;
   } catch (error) {
     toast("bad", "设置保存失败", errorText(error));
+    return false;
   }
 }
 

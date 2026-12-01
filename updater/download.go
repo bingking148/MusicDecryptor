@@ -10,16 +10,18 @@ import (
 	"net/url"
 	"os"
 	"strings"
-	"time"
 )
 
 const maxAssetSize int64 = 200 << 20
 
 // Client 访问 GitHub。测试可以换成本地服务器。
+// Proxy 为空或只有空白时，检查更新和下载都走 DefaultUpdateProxy。
+// HTTP 非空时直接使用该客户端，供现有测试替换传输层。
 type Client struct {
 	HTTP        *http.Client
 	ReleasesURL string
 	AllowLocal  bool
+	Proxy       string
 }
 
 // DefaultClient 只接受 GitHub 发布地址。
@@ -32,16 +34,6 @@ func (c *Client) releasesURL() string {
 		return c.ReleasesURL
 	}
 	return repoReleasesURL
-}
-
-func (c *Client) httpClient() *http.Client {
-	if c != nil && c.HTTP != nil {
-		return c.HTTP
-	}
-	return &http.Client{
-		Timeout:       20 * time.Minute,
-		CheckRedirect: secureRedirect,
-	}
 }
 
 func secureRedirect(req *http.Request, via []*http.Request) error {
@@ -105,7 +97,11 @@ func (c *Client) Download(ctx context.Context, assetURL string, expectedSize int
 	}
 	req.Header.Set("User-Agent", "MusicDecryptor/"+CurrentVersion)
 	req.Header.Set("Accept", "application/octet-stream")
-	resp, err := c.httpClient().Do(req)
+	hc, err := c.httpClient()
+	if err != nil {
+		return err
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
 		return fmt.Errorf("下载失败：无法连接下载地址")
 	}

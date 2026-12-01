@@ -148,7 +148,11 @@ func (c *Client) Check(ctx context.Context, current string) (Result, error) {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "MusicDecryptor/"+CurrentVersion)
-	resp, err := c.httpClient().Do(req)
+	hc, err := c.httpClient()
+	if err != nil {
+		return Result{}, err
+	}
+	resp, err := hc.Do(req)
 	if err != nil {
 		return Result{}, fmt.Errorf("检查更新失败：无法连接 GitHub")
 	}

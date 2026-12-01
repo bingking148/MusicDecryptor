@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Options 一次解密任务的配置。
@@ -29,6 +30,9 @@ type Settings struct {
 	LibraryDir     string `json:"libraryDir"`
 	PlaylistDir    string `json:"playlistDir"`
 	OrganizePrompt bool   `json:"organizePrompt"`
+	// UpdateProxy 是检查更新和下载安装包时使用的代理。
+	// 留空表示尚未自定义：配置文件保存空字符串，更新器改用内置默认代理。
+	UpdateProxy string `json:"updateProxy"`
 }
 
 func defaultSettings() *Settings {
@@ -87,6 +91,7 @@ func NormalizeSettings(s *Settings) *Settings {
 	s.OutputDir = NormalizeUserPath(s.OutputDir)
 	s.LibraryDir = NormalizeUserPath(s.LibraryDir)
 	s.PlaylistDir = NormalizeUserPath(s.PlaylistDir)
+	s.UpdateProxy = strings.TrimSpace(s.UpdateProxy)
 	return s
 }
 
