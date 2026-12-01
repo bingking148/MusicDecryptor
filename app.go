@@ -300,10 +300,12 @@ func (a *App) StartDecrypt(opts engine.Options) error {
 				summary.Success, summary.Skipped, summary.Failed, float64(summary.ElapsedMs)/1000))
 		}
 		emit("summary", summary)
-		if summary.Success > 0 {
+		if summary != nil && summary.Success > 0 {
 			a.rememberOutput(opts.OutputDir)
-			view := a.publishLibrary("decrypt")
-			logf("info", fmt.Sprintf("曲库已更新，共 %d 首", len(view.Tracks)))
+			go func() {
+				view := a.publishLibrary("decrypt")
+				logf("info", fmt.Sprintf("曲库已更新，共 %d 首", len(view.Tracks)))
+			}()
 		}
 	}()
 

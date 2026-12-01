@@ -80,21 +80,51 @@ func MergeRoots(groups ...[]string) []string {
 }
 
 func safeComponent(name, fallback string) string {
+	name = strings.ReplaceAll(name, "\x00", "")
 	name = strings.TrimSpace(name)
 	name = strings.NewReplacer(
 		`\`, "", `/`, "", `:`, "：", `*`, "", `?`, "",
 		`"`, "", `<`, "", `>`, "", `|`, "",
 	).Replace(name)
 	name = strings.Trim(name, " .")
-	if name == "" || name == "." || name == ".." {
+	if name == "" || name == "." || name == ".." || reservedWindowsName(name) {
 		return fallback
 	}
 	runes := []rune(name)
 	if len(runes) > 80 {
 		name = strings.TrimRight(string(runes[:80]), " .")
 	}
-	if name == "" {
+	if name == "" || reservedWindowsName(name) {
 		return fallback
 	}
 	return name
+}
+
+func reservedWindowsName(name string) bool {
+	base := name
+	if dot := strings.IndexAny(name, "."); dot >= 0 {
+		base = name[:dot]
+	}
+	switch strings.ToUpper(base) {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return true
+	default:
+		return false
+	}
+}
+
+// pathIsAbsolute 在 Linux 测试里也把 Windows 盘符和 UNC 当成绝对路径。
+func pathIsAbsolute(path string) bool {
+	if filepath.IsAbs(path) {
+		return true
+	}
+	if len(path) >= 2 && path[1] == ':' {
+		c := path[0]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') {
+			return true
+		}
+	}
+	return strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, `//`)
 }

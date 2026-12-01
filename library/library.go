@@ -84,13 +84,15 @@ type Library struct {
 	queue   Queue
 	roots   []string
 	notice  string
+	pinned  map[string]string
 }
 
 func New() *Library {
 	return &Library{
-		byID:  map[string]*entry{},
-		cache: map[string]cacheEntry{},
-		queue: newQueue(),
+		byID:   map[string]*entry{},
+		cache:  map[string]cacheEntry{},
+		queue:  newQueue(),
+		pinned: map[string]string{},
 	}
 }
 
@@ -114,6 +116,7 @@ func (l *Library) Refresh(roots []string) Snapshot {
 	l.cache = newCache
 	l.roots = existing
 	l.notice = notice
+	l.restorePinnedLocked()
 	l.queue.Retain(func(id string) bool {
 		_, ok := l.byID[id]
 		return ok
@@ -133,10 +136,9 @@ func (l *Library) Play(id string, order []string) (Playback, bool) {
 	if _, ok := l.byID[id]; !ok {
 		return l.playbackLocked(), false
 	}
+	order = l.knownIDsLocked(order, id)
 	if !l.queue.Play(order, id) {
-		if !l.queue.Play([]string{id}, id) {
-			return l.playbackLocked(), false
-		}
+		return l.playbackLocked(), false
 	}
 	pb := l.playbackLocked()
 	pb.Changed = true
@@ -146,23 +148,48 @@ func (l *Library) Play(id string, order []string) (Playback, bool) {
 func (l *Library) Next() Playback {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, ok := l.queue.Next(); !ok {
-		return l.playbackLocked()
-	}
-	pb := l.playbackLocked()
-	pb.Changed = true
-	return pb
+	return l.stepLocked(true)
 }
 
 func (l *Library) Prev() Playback {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, ok := l.queue.Prev(); !ok {
-		return l.playbackLocked()
+	return l.stepLocked(false)
+}
+
+func (l *Library) stepLocked(forward bool) Playback {
+	for {
+		var ok bool
+		if forward {
+			_, ok = l.queue.Next()
+		} else {
+			_, ok = l.queue.Prev()
+		}
+		if !ok {
+			return l.playbackLocked()
+		}
+		if id, has := l.queue.Current(); has && l.byID[id] != nil {
+			pb := l.playbackLocked()
+			pb.Changed = true
+			return pb
+		}
 	}
-	pb := l.playbackLocked()
-	pb.Changed = true
-	return pb
+}
+
+func (l *Library) knownIDsLocked(order []string, must string) []string {
+	out := make([]string, 0, len(order)+1)
+	seen := map[string]bool{}
+	for _, id := range order {
+		if id == "" || seen[id] || l.byID[id] == nil {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	if !seen[must] && l.byID[must] != nil {
+		out = append(out, must)
+	}
+	return out
 }
 
 // Attach 让歌单里、但不在曲库目录中的文件也能播放。
@@ -180,6 +207,10 @@ func (l *Library) Attach(path string) (Track, bool) {
 	if l.byID == nil {
 		l.byID = map[string]*entry{}
 	}
+	if l.pinned == nil {
+		l.pinned = map[string]string{}
+	}
+	l.pinned[key] = path
 	id := trackID(key)
 	if existing := l.byID[id]; existing != nil {
 		return existing.Track, true
@@ -187,6 +218,31 @@ func (l *Library) Attach(path string) (Track, bool) {
 	ent := buildEntry(path, info, l.cache)
 	l.byID[id] = ent
 	return ent.Track, true
+}
+
+func (l *Library) restorePinnedLocked() {
+	if len(l.pinned) == 0 {
+		return
+	}
+	if l.byID == nil {
+		l.byID = map[string]*entry{}
+	}
+	for key, path := range l.pinned {
+		info, err := os.Stat(path)
+		if err != nil || info.IsDir() {
+			delete(l.pinned, key)
+			continue
+		}
+		if _, ok := audioKind(info.Name()); !ok {
+			delete(l.pinned, key)
+			continue
+		}
+		id := trackID(key)
+		if l.byID[id] != nil {
+			continue
+		}
+		l.byID[id] = buildEntry(path, info, l.cache)
+	}
 }
 
 func (l *Library) TrackByPath(path string) (Track, bool) {

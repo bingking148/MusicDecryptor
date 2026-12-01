@@ -98,7 +98,10 @@
       $("#playerSeek").disabled = !duration;
       $("#playerDuration").textContent = fmtMedia(duration);
     });
-    player.addEventListener("error", () => toast("warn", "无法播放", "这个文件暂时不能解码，可以换下一首。"));
+    player.addEventListener("error", () => {
+      setPlaying(false);
+      toast("warn", "无法播放", "这个文件暂时不能解码，或文件已经不在原来的位置。");
+    });
     $("#btnPlaylistDir").addEventListener("click", choosePlaylistDir);
     $("#btnPlaylistImport").addEventListener("click", importPlaylistFolder);
     $("#btnPlaylistExport").addEventListener("click", () => exportPlaylists(false));
@@ -367,8 +370,8 @@
       lib.activeLyric = active;
       const node = drawer.querySelector(`[data-lyric-index="${active}"]`);
       if (node && lib.lyricsOpen) {
-        const top = node.offsetTop - drawer.clientHeight / 2 + node.clientHeight / 2;
-        drawer.scrollTop = Math.max(0, top);
+        const delta = node.getBoundingClientRect().top - drawer.getBoundingClientRect().top;
+        drawer.scrollTop += delta - drawer.clientHeight / 2 + node.clientHeight / 2;
       }
     }
   }
@@ -397,18 +400,28 @@
   }
 
   function ensureGraph() {
-    if (lib.audioCtx) return true;
+    if (lib.graphOK) return true;
+    if (lib.graphFailed) return false;
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return false;
-    const player = audio();
-    lib.audioCtx = new Ctx();
-    const source = lib.audioCtx.createMediaElementSource(player);
-    lib.analyser = lib.audioCtx.createAnalyser();
-    lib.analyser.fftSize = 64;
-    source.connect(lib.analyser);
-    lib.analyser.connect(lib.audioCtx.destination);
-    lib.freq = new Uint8Array(lib.analyser.frequencyBinCount);
-    return true;
+    try {
+      const player = audio();
+      lib.audioCtx = new Ctx();
+      const source = lib.audioCtx.createMediaElementSource(player);
+      lib.analyser = lib.audioCtx.createAnalyser();
+      lib.analyser.fftSize = 64;
+      source.connect(lib.analyser);
+      lib.analyser.connect(lib.audioCtx.destination);
+      lib.freq = new Uint8Array(lib.analyser.frequencyBinCount);
+      lib.graphOK = true;
+      return true;
+    } catch (error) {
+      lib.graphFailed = true;
+      lib.viz = false;
+      $("#btnViz").classList.remove("is-on");
+      toast("warn", "律动不可用", errorText(error));
+      return false;
+    }
   }
 
   function startViz() {
@@ -469,7 +482,7 @@
   async function openOrganize(paths) {
     const clean = (paths || []).filter(Boolean);
     if (!clean.length) return toast("warn", "没有可整理的歌曲", "先解密或在曲库里选择歌曲。");
-    let root = lib.libraryDir || ($("#setLibrary") && $("#setLibrary").value) || "";
+    let root = lib.libraryDir || normalizeUserPath(($("#setLibrary") && $("#setLibrary").value) || "");
     if (!root) {
       root = await rt.OpenDirectoryDialog({ Title: "选择整理后的曲库目录", CanCreateDirectories: true });
       if (!root) return;
@@ -512,10 +525,15 @@
   async function applyOrganize() {
     $("#btnOrganizeApply").disabled = true;
     try {
+      const playing = lib.playback && lib.playback.track;
       const result = await app.ApplyOrganize(lib.organizePaths, lib.libraryDir, lib.organizeMode, $("#organizeFill").checked);
       $("#organizeDialog").hidden = true;
       toast("ok", "整理完成", `复制 ${result.copied || 0} · 移动 ${result.moved || 0} · 补全 ${result.filled || 0} · 跳过 ${result.skipped || 0}`);
+      const moved = (result.items || []).find((item) => item.action === "move" && playing && pathKey(item.src) === pathKey(playing.path));
       await refresh(true);
+      if (moved && moved.dest) {
+        try { await startPlayback(await app.PlayPaths([moved.dest], 0), false); } catch { /* 原文件已经移走，下一首由用户决定 */ }
+      }
     } catch (error) {
       toast("bad", "整理失败", errorText(error));
     } finally {
@@ -718,9 +736,10 @@
     try {
       if (play) {
         const list = findPlaylist(lib.selected.group, lib.selected.name, lib.tree.groups || []);
+        const start = window.PlayableList ? window.PlayableList.playableIndex(list.tracks || [], Number(play.dataset.playIndex)) : Number(play.dataset.playIndex);
+        if (start < 0) return toast("warn", "这个文件已经不在原来的位置", "");
         const paths = (list.tracks || []).filter((track) => !track.missing).map((track) => track.path);
-        const start = Number(play.dataset.playIndex) || 0;
-        const playback = await app.PlayPaths(paths, Math.min(start, Math.max(0, paths.length - 1)));
+        const playback = await app.PlayPaths(paths, start);
         await startPlayback(playback, false);
       } else if (move) {
         const from = Number(move.dataset.index);

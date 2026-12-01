@@ -4,6 +4,7 @@ import (
 	"embed"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"musicdecryptor/engine"
@@ -28,5 +29,16 @@ func TestRefreshLibraryIncludesOutputDir(t *testing.T) {
 	view = app.RefreshLibrary()
 	if len(view.Tracks) != 2 {
 		t.Fatalf("解密目录没有并入曲库: %+v", view.Tracks)
+	}
+}
+
+func TestOrganizeRootUsesPathNormalization(t *testing.T) {
+	app := NewApp(embed.FS{})
+	plan := app.PlanOrganize(nil, "  \"E：\\音乐\\曲库\"  ", "copy", false)
+	if strings.Contains(plan.Root, "：") || strings.Contains(plan.Root, `"`) {
+		t.Fatalf("曲库目录仍带着全角冒号或引号: %s", plan.Root)
+	}
+	if !strings.Contains(plan.Root, `音乐`) || !strings.Contains(plan.Root, `曲库`) {
+		t.Fatalf("规范化后的目录丢失: %s", plan.Root)
 	}
 }

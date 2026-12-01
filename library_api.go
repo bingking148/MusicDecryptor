@@ -63,7 +63,7 @@ func (a *App) libraryRoots() []string {
 }
 
 func (a *App) rememberOutput(dir string) {
-	dir = strings.TrimSpace(dir)
+	dir = engine.NormalizeUserPath(dir)
 	if dir == "" {
 		return
 	}
@@ -171,17 +171,22 @@ func (a *App) DigestOutputs(paths []string) library.Digest {
 }
 
 func (a *App) PlanOrganize(paths []string, root, mode string, fillTags bool) library.OrganizePlan {
-	if strings.TrimSpace(root) == "" && a.settings != nil {
-		root = a.settings.LibraryDir
-	}
-	return library.PlanOrganize(paths, root, mode, fillTags)
+	root = a.organizeRoot(root)
+	return library.PlanOrganize(normalizeList(paths), root, mode, fillTags)
 }
 
 func (a *App) ApplyOrganize(paths []string, root, mode string, fillTags bool) library.OrganizeResult {
-	if strings.TrimSpace(root) == "" && a.settings != nil {
-		root = a.settings.LibraryDir
+	root = a.organizeRoot(root)
+	result := library.ApplyOrganize(normalizeList(paths), root, mode, fillTags)
+	moves := map[string]string{}
+	for _, item := range result.Items {
+		if item.Action == "move" && item.Src != "" && item.Dest != "" {
+			moves[item.Src] = item.Dest
+		}
 	}
-	result := library.ApplyOrganize(paths, root, mode, fillTags)
+	if len(moves) > 0 {
+		_ = library.RetargetPlaylists(a.playlistRoot(), moves)
+	}
 	if result.Copied+result.Moved+result.Filled > 0 && a.ctx != nil {
 		view := a.RefreshLibrary()
 		runtime.EventsEmit(a.ctx, "library:updated", map[string]any{"view": view, "reason": "organize"})
@@ -189,11 +194,36 @@ func (a *App) ApplyOrganize(paths []string, root, mode string, fillTags bool) li
 	return result
 }
 
+func (a *App) organizeRoot(root string) string {
+	root = engine.NormalizeUserPath(root)
+	if root == "" && a.settings != nil {
+		root = engine.NormalizeUserPath(a.settings.LibraryDir)
+	}
+	return root
+}
+
 func (a *App) playlistRoot() string {
 	if a.settings == nil {
 		return ""
 	}
-	return strings.TrimSpace(a.settings.PlaylistDir)
+	return engine.NormalizeUserPath(a.settings.PlaylistDir)
+}
+
+func normalizeList(paths []string) []string {
+	out := make([]string, 0, len(paths))
+	seen := map[string]bool{}
+	for _, path := range paths {
+		path = engine.NormalizeUserPath(path)
+		if path == "" {
+			continue
+		}
+		if seen[path] {
+			continue
+		}
+		seen[path] = true
+		out = append(out, path)
+	}
+	return out
 }
 
 func (a *App) PlaylistTree() library.PlaylistTree {
@@ -205,6 +235,7 @@ func (a *App) ImportPlaylists(dir string) (library.PlaylistTree, error) {
 	if root == "" {
 		return library.PlaylistTree{}, fmt.Errorf("请先选择歌单目录")
 	}
+	dir = engine.NormalizeUserPath(dir)
 	if err := library.ImportFolder(dir, root); err != nil {
 		if os.IsNotExist(err) {
 			return library.PlaylistTree{}, fmt.Errorf("找不到要导入的文件夹")
@@ -347,8 +378,9 @@ func (a *App) SavePoster(filename, pngBase64 string) (string, error) {
 	if a.ctx == nil {
 		return "", fmt.Errorf("窗口还没有准备好")
 	}
-	if filename == "" {
-		filename = "歌词海报.png"
+	filename = safePosterName(filename)
+	if len(data) < 8 || data[0] != 0x89 || data[1] != 'P' || data[2] != 'N' || data[3] != 'G' {
+		return "", fmt.Errorf("海报数据无效")
 	}
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
 		Title:           "保存歌词海报",
@@ -368,4 +400,24 @@ func (a *App) SavePoster(filename, pngBase64 string) (string, error) {
 		return "", fmt.Errorf("海报保存失败")
 	}
 	return path, nil
+}
+
+func safePosterName(name string) string {
+	name = strings.TrimSpace(filepath.Base(name))
+	name = strings.Map(func(r rune) rune {
+		switch r {
+		case '\\', '/', ':', '*', '?', '"', '<', '>', '|', 0:
+			return ' '
+		default:
+			return r
+		}
+	}, name)
+	name = strings.Trim(name, " .")
+	if name == "" {
+		return "歌词海报.png"
+	}
+	if !strings.HasSuffix(strings.ToLower(name), ".png") {
+		name += ".png"
+	}
+	return name
 }

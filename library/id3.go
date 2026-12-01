@@ -5,12 +5,14 @@ import (
 	"encoding/binary"
 	"io"
 	"os"
+	"sort"
 	"strings"
 )
 
 type id3Frame struct {
 	id   string
 	data []byte
+	raw  []byte
 }
 
 func readID3(r io.ReadSeeker) (Meta, bool) {
@@ -246,6 +248,9 @@ func applySYLT(data []byte, meta *Meta) {
 		return
 	}
 	synced := format == 2
+	if synced {
+		sort.SliceStable(lines, func(i, j int) bool { return lines[i].TimeMs < lines[j].TimeMs })
+	}
 	considerLyrics(meta, Lyrics{Synced: synced, Source: "embedded", Lines: lines})
 }
 
@@ -318,12 +323,24 @@ func loadID3Frames(path string) (ver byte, frames []id3Frame, audioAt int64, err
 			n = syncsafe(buf[i+4 : i+8])
 		}
 		flags2 := buf[i+9]
+		start := i
 		i += 10
 		if n < 0 || i+n > len(buf) {
 			break
 		}
+		raw := append([]byte(nil), buf[start:i+n]...)
 		data := append([]byte(nil), buf[i:i+n]...)
 		i += n
+		compressed := false
+		if ver >= 4 {
+			compressed = flags2&0x08 != 0 || flags2&0x04 != 0
+		} else {
+			compressed = flags2&0x80 != 0 || flags2&0x40 != 0
+		}
+		if compressed {
+			frames = append(frames, id3Frame{id: id, raw: raw})
+			continue
+		}
 		if ver >= 4 {
 			if flags2&0x40 != 0 && len(data) > 0 {
 				data = data[1:]
@@ -343,7 +360,7 @@ func loadID3Frames(path string) (ver byte, frames []id3Frame, audioAt int64, err
 }
 
 func frameText(frame id3Frame) string {
-	if frame.id != "TIT2" && frame.id != "TPE1" && frame.id != "TALB" {
+	if len(frame.raw) > 0 || (frame.id != "TIT2" && frame.id != "TPE1" && frame.id != "TALB") {
 		return ""
 	}
 	return decodeFrameText(frame.data)
@@ -360,7 +377,7 @@ func hasFrameText(frames []id3Frame, id string) bool {
 
 func hasAPIC(frames []id3Frame) bool {
 	for _, frame := range frames {
-		if frame.id == "APIC" && len(frame.data) > 32 {
+		if frame.id == "APIC" && len(frame.raw) == 0 && len(frame.data) > 32 {
 			return true
 		}
 	}
@@ -390,6 +407,10 @@ func encodeID3(ver byte, frames []id3Frame) []byte {
 	}
 	var body []byte
 	for _, frame := range frames {
+		if len(frame.raw) > 0 {
+			body = append(body, frame.raw...)
+			continue
+		}
 		var size []byte
 		if ver == 4 {
 			size = putSyncsafe(len(frame.data))

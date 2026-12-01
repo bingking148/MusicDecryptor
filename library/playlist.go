@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"musicdecryptor/engine"
 )
 
 // PlaylistTrack 是歌单里的一条路径。
@@ -111,6 +113,7 @@ func readM3U(path, name string) Playlist {
 	text := decodeText(data)
 	var pending string
 	scanner := bufio.NewScanner(strings.NewReader(text))
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
@@ -118,16 +121,13 @@ func readM3U(path, name string) Playlist {
 		}
 		if strings.HasPrefix(line, "#") {
 			if strings.HasPrefix(strings.ToUpper(line), "#EXTINF:") {
-				if comma := strings.LastIndex(line, ","); comma >= 0 {
+				if comma := strings.Index(line, ","); comma >= 0 {
 					pending = strings.TrimSpace(line[comma+1:])
 				}
 			}
 			continue
 		}
-		resolved := line
-		if !filepath.IsAbs(line) {
-			resolved = filepath.Join(filepath.Dir(path), filepath.FromSlash(line))
-		}
+		resolved := resolveM3UPath(filepath.Dir(path), line)
 		title, artist := splitExtinf(pending)
 		if title == "" {
 			title = fileStem(resolved)
@@ -167,18 +167,37 @@ func writeM3U(path string, tracks []PlaylistTrack) error {
 			label = fileStem(track.Path)
 		}
 		buf.WriteString("#EXTINF:-1,")
-		buf.WriteString(label)
+		buf.WriteString(strings.ReplaceAll(strings.ReplaceAll(label, "\r", " "), "\n", " "))
 		buf.WriteString("\r\n")
-		buf.WriteString(track.Path)
+		buf.WriteString(m3uPath(track.Path))
 		buf.WriteString("\r\n")
 	}
 	return os.WriteFile(path, buf.Bytes(), 0o644)
 }
 
+func resolveM3UPath(dir, line string) string {
+	line = engine.NormalizeUserPath(line)
+	if pathIsAbsolute(line) {
+		return line
+	}
+	return filepath.Join(dir, filepath.FromSlash(line))
+}
+
+func m3uPath(path string) string {
+	path = strings.ReplaceAll(strings.ReplaceAll(path, "\r", ""), "\n", "")
+	if pathIsAbsolute(path) {
+		return path
+	}
+	return filepath.ToSlash(path)
+}
+
 func relInside(root, rel string) (string, error) {
 	root = cleanRoot(root)
+	if root == "" {
+		return "", os.ErrInvalid
+	}
 	rel = strings.Trim(filepath.ToSlash(strings.TrimSpace(rel)), "/")
-	if rel == "" || root == "" {
+	if rel == "" {
 		return root, nil
 	}
 	if strings.Contains(rel, "..") {
@@ -216,6 +235,9 @@ func CreatePlaylist(root, group, name string) error {
 	name = safeComponent(name, "")
 	if name == "" {
 		return os.ErrInvalid
+	}
+	if existing, err := findPlaylistFile(root, group, name); err == nil && existing != "" {
+		return os.ErrExist
 	}
 	file := filepath.Join(dir, nextPrefix(dir)+" "+name+".m3u")
 	return writeM3U(file, nil)
@@ -296,6 +318,9 @@ func RenamePlaylist(root, group, name, newName string) error {
 	if pathKey(dest) == pathKey(file) {
 		return nil
 	}
+	if other, err := findPlaylistFile(root, group, newName); err == nil && pathKey(other) != pathKey(file) {
+		return os.ErrExist
+	}
 	return os.Rename(file, dest)
 }
 
@@ -342,7 +367,11 @@ func AddPlaylistTracks(root, group, name string, paths []string) error {
 			seen[pathKey(track.Path)] = true
 		}
 		for _, path := range paths {
+			path = engine.NormalizeUserPath(path)
 			if strings.TrimSpace(path) == "" || seen[pathKey(path)] {
+				continue
+			}
+			if _, ok := audioKind(filepath.Base(path)); !ok {
 				continue
 			}
 			seen[pathKey(path)] = true
@@ -438,10 +467,17 @@ func ReorderPlaylists(root, group, name string, to int) error {
 	return nil
 }
 
+type importBucket struct {
+	path   string
+	tracks []PlaylistTrack
+	locked bool
+}
+
 // ImportFolder 按来源文件夹生成分组，并把音频与已有 M3U 写成标准 M3U。
+// 同名的现成 M3U 优先保留，散落音频会改用另一个文件名，避免互相覆盖。
 func ImportFolder(src, destRoot string) error {
-	src = cleanRoot(src)
-	destRoot = cleanRoot(destRoot)
+	src = cleanRoot(engine.NormalizeUserPath(src))
+	destRoot = cleanRoot(engine.NormalizeUserPath(destRoot))
 	info, err := os.Stat(src)
 	if err != nil || !info.IsDir() {
 		return os.ErrNotExist
@@ -449,24 +485,30 @@ func ImportFolder(src, destRoot string) error {
 	if pathWithin(src, destRoot) || pathWithin(destRoot, src) {
 		return os.ErrInvalid
 	}
-	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
-		if err != nil {
-			return nil
-		}
-		if info.IsDir() {
+	buckets := map[string]*importBucket{}
+	type pendingAudio struct {
+		preferred string
+		track     PlaylistTrack
+	}
+	var audios []pendingAudio
+	walkErr := filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
 			return nil
 		}
 		ext := strings.ToLower(filepath.Ext(info.Name()))
-		rel, _ := filepath.Rel(src, path)
+		rel, relErr := filepath.Rel(src, path)
+		if relErr != nil {
+			return nil
+		}
 		relDir := filepath.Dir(rel)
 		if relDir == "." {
 			relDir = ""
 		}
 		switch ext {
 		case ".m3u", ".m3u8":
-			list := readM3U(path, displayPlaylistName(info.Name()))
 			target := filepath.Join(destRoot, relDir, filepath.Base(path))
-			return writeM3U(target, list.Tracks)
+			list := readM3U(path, displayPlaylistName(info.Name()))
+			buckets[pathKey(target)] = &importBucket{path: target, tracks: list.Tracks, locked: true}
 		default:
 			if _, ok := audioKind(info.Name()); !ok {
 				return nil
@@ -477,26 +519,92 @@ func ImportFolder(src, destRoot string) error {
 				base = filepath.Base(src)
 				groupDir = filepath.Join(destRoot, base)
 			}
-			target := filepath.Join(groupDir, safeComponent(base, "曲目")+".m3u")
-			existing := Playlist{Tracks: nil}
-			if _, err := os.Stat(target); err == nil {
-				existing = readM3U(target, base)
-			}
-			seen := map[string]bool{}
-			for _, track := range existing.Tracks {
-				seen[pathKey(track.Path)] = true
-			}
-			if seen[pathKey(path)] {
-				return nil
-			}
 			title := fileStem(path)
 			artist := ""
 			if a, t, ok := ParseLooseName(title); ok {
 				artist, title = a, t
 			}
-			existing.Tracks = append(existing.Tracks, PlaylistTrack{Path: path, Title: title, Artist: artist})
-			return writeM3U(target, existing.Tracks)
+			audios = append(audios, pendingAudio{
+				preferred: filepath.Join(groupDir, safeComponent(base, "曲目")+".m3u"),
+				track:     PlaylistTrack{Path: path, Title: title, Artist: artist},
+			})
 		}
+		return nil
+	})
+	if walkErr != nil {
+		return walkErr
+	}
+	for _, audio := range audios {
+		target := audio.preferred
+		if bucket := buckets[pathKey(target)]; bucket != nil && bucket.locked {
+			dir := filepath.Dir(target)
+			stem := strings.TrimSuffix(filepath.Base(target), filepath.Ext(target))
+			target = filepath.Join(dir, stem+" 曲目.m3u")
+		}
+		bucket := buckets[pathKey(target)]
+		if bucket == nil {
+			bucket = &importBucket{path: target}
+			buckets[pathKey(target)] = bucket
+		}
+		if bucket.locked {
+			continue
+		}
+		seen := false
+		for _, track := range bucket.tracks {
+			if pathKey(track.Path) == pathKey(audio.track.Path) {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			bucket.tracks = append(bucket.tracks, audio.track)
+		}
+	}
+	for _, bucket := range buckets {
+		if err := writeM3U(bucket.path, bucket.tracks); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RetargetPlaylists 在文件被移动后，把歌单里的旧路径改成新路径。
+func RetargetPlaylists(root string, moves map[string]string) error {
+	root = cleanRoot(root)
+	if root == "" || len(moves) == 0 {
+		return nil
+	}
+	byKey := map[string]string{}
+	for src, dest := range moves {
+		if strings.TrimSpace(src) == "" || strings.TrimSpace(dest) == "" {
+			continue
+		}
+		byKey[pathKey(src)] = dest
+	}
+	if len(byKey) == 0 {
+		return nil
+	}
+	return filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		ext := filepath.Ext(info.Name())
+		if !strings.EqualFold(ext, ".m3u") && !strings.EqualFold(ext, ".m3u8") {
+			return nil
+		}
+		list := readM3U(path, displayPlaylistName(info.Name()))
+		changed := false
+		for i, track := range list.Tracks {
+			if dest, ok := byKey[pathKey(track.Path)]; ok {
+				list.Tracks[i].Path = dest
+				list.Tracks[i].Missing = false
+				changed = true
+			}
+		}
+		if !changed {
+			return nil
+		}
+		return writeM3U(path, list.Tracks)
 	})
 }
 
@@ -539,7 +647,7 @@ func ExportTree(root, dest string, copyAudio bool) error {
 					continue
 				}
 				relAudio, _ := filepath.Rel(filepath.Dir(target), copied)
-				list.Tracks[i].Path = relAudio
+				list.Tracks[i].Path = filepath.ToSlash(relAudio)
 			}
 		}
 		return writeM3U(target, list.Tracks)

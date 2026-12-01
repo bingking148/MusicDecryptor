@@ -501,6 +501,188 @@ func TestGBKLyricFile(t *testing.T) {
 	}
 }
 
+func TestOrganizeCannotEscapeRootOrUseReservedName(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "lib")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(t.TempDir(), "escape.mp3")
+	tag := encodeID3(4, []id3Frame{
+		buildTextFrame(4, "TIT2", "歌"),
+		buildTextFrame(4, "TPE1", `..\..\outside`),
+	})
+	mustWrite(t, outside, append(tag, []byte("audio")...))
+	reserved := filepath.Join(t.TempDir(), "con.mp3")
+	tag = encodeID3(4, []id3Frame{buildTextFrame(4, "TPE1", "CON"), buildTextFrame(4, "TIT2", "设备名")})
+	mustWrite(t, reserved, append(tag, []byte("audio")...))
+
+	plan := PlanOrganize([]string{outside, reserved}, root, "move", false)
+	for _, item := range plan.Items {
+		rel, err := filepath.Rel(root, item.Dest)
+		if err != nil || strings.HasPrefix(rel, "..") {
+			t.Fatalf("目标跑出曲库: %s rel=%s", item.Dest, rel)
+		}
+		if strings.EqualFold(filepath.Base(filepath.Dir(filepath.Dir(item.Dest))), "CON") {
+			t.Fatalf("保留了 Windows 设备名: %s", item.Dest)
+		}
+	}
+}
+
+func TestM3UQuotesFullwidthAndCommas(t *testing.T) {
+	dir := t.TempDir()
+	body := "#EXTM3U\r\n#EXTINF:12,周杰伦 - 晴天,现场\r\n\"E：\\音乐\\晴天.mp3\"\r\n"
+	mustWrite(t, filepath.Join(dir, "list.m3u"), []byte(body))
+	list := readM3U(filepath.Join(dir, "list.m3u"), "list")
+	if len(list.Tracks) != 1 {
+		t.Fatal(list.Tracks)
+	}
+	if list.Tracks[0].Title != "晴天,现场" || list.Tracks[0].Artist != "周杰伦" {
+		t.Fatalf("标题被最后一个逗号截断: %+v", list.Tracks[0])
+	}
+	if list.Tracks[0].Path != `E:\音乐\晴天.mp3` {
+		t.Fatalf("路径没有规范化: %s", list.Tracks[0].Path)
+	}
+}
+
+func TestImportDoesNotReplaceExistingM3U(t *testing.T) {
+	src := t.TempDir()
+	rock := filepath.Join(src, "摇滚")
+	mustDir(t, rock)
+	audio := filepath.Join(rock, "a.mp3")
+	mustWrite(t, audio, []byte("a"))
+	mustWrite(t, filepath.Join(rock, "摇滚.m3u"), []byte("#EXTM3U\n"+`E:\keep-me.mp3`+"\n"))
+	dest := t.TempDir()
+	if err := ImportFolder(src, dest); err != nil {
+		t.Fatal(err)
+	}
+	kept := readM3U(filepath.Join(dest, "摇滚", "摇滚.m3u"), "摇滚")
+	if len(kept.Tracks) != 1 || kept.Tracks[0].Path != `E:\keep-me.mp3` {
+		t.Fatalf("原有歌单被覆盖: %+v", kept.Tracks)
+	}
+	loose := readM3U(filepath.Join(dest, "摇滚", "摇滚 曲目.m3u"), "曲目")
+	if len(loose.Tracks) != 1 || loose.Tracks[0].Path != audio {
+		t.Fatalf("散落音频没有单独成单: %+v", loose.Tracks)
+	}
+}
+
+func TestPlaylistNamesStayUniqueAndEmptyRootDoesNothing(t *testing.T) {
+	root := t.TempDir()
+	if err := CreatePlaylist(root, "", "夜跑"); err != nil {
+		t.Fatal(err)
+	}
+	if err := CreatePlaylist(root, "", "夜跑"); err == nil {
+		t.Fatal("同名歌单不应再建一份")
+	}
+	work := t.TempDir()
+	t.Chdir(work)
+	if err := CreatePlaylist("", "", "x"); err == nil {
+		t.Fatal("没有歌单目录时不应创建文件")
+	}
+	entries, _ := os.ReadDir(work)
+	if len(entries) != 0 {
+		t.Fatalf("工作目录被写入: %v", entries)
+	}
+}
+
+func TestRetargetPlaylistAfterMove(t *testing.T) {
+	root := t.TempDir()
+	src := filepath.Join(t.TempDir(), "a.mp3")
+	dest := filepath.Join(t.TempDir(), "b.mp3")
+	mustWrite(t, src, []byte("a"))
+	if err := CreatePlaylist(root, "", "稍后"); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddPlaylistTracks(root, "", "稍后", []string{src}); err != nil {
+		t.Fatal(err)
+	}
+	if err := RetargetPlaylists(root, map[string]string{src: dest}); err != nil {
+		t.Fatal(err)
+	}
+	list := findList(t, LoadPlaylistTree(root), "未分组", "稍后")
+	if len(list.Tracks) != 1 || list.Tracks[0].Path != dest {
+		t.Fatalf("歌单仍指向旧路径: %+v", list.Tracks)
+	}
+}
+
+func TestAttachedTrackSurvivesRescanAndQueueSkipsUnknown(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, "inside.mp3"), []byte("in"))
+	outside := filepath.Join(t.TempDir(), "outside.mp3")
+	mustWrite(t, outside, []byte("out"))
+	lib := New()
+	snap := lib.Refresh([]string{root})
+	if len(snap.Tracks) != 1 {
+		t.Fatal(snap.Tracks)
+	}
+	extra, ok := lib.Attach(outside)
+	if !ok {
+		t.Fatal("外部文件应能加入播放")
+	}
+	again := lib.Refresh([]string{root})
+	if len(again.Tracks) != 1 {
+		t.Fatalf("外部文件不应出现在曲库列表: %+v", again.Tracks)
+	}
+	pb, ok := lib.Play(extra.ID, []string{extra.ID, "missing", snap.Tracks[0].ID})
+	if !ok || pb.Track.ID != extra.ID || pb.Count != 2 {
+		t.Fatalf("未知曲目不应留在队列: %+v %v", pb, ok)
+	}
+	next := lib.Next()
+	if !next.Changed || next.Track.ID != snap.Tracks[0].ID {
+		t.Fatalf("下一首应是曲库里的那首: %+v", next)
+	}
+}
+
+func TestUnsortedSyncedLyricsAndCompressedID3(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sylt.mp3")
+	body := []byte{3, 'z', 'h', 'o', 2, 1, 0}
+	body = append(body, "后一句"...)
+	body = append(body, 0)
+	var late [4]byte
+	binary.BigEndian.PutUint32(late[:], 4000)
+	body = append(body, late[:]...)
+	body = append(body, "先一句"...)
+	body = append(body, 0)
+	var early [4]byte
+	binary.BigEndian.PutUint32(early[:], 1000)
+	body = append(body, early[:]...)
+	tag := encodeID3(4, []id3Frame{{id: "SYLT", data: body}})
+	mustWrite(t, path, append(tag, []byte("audio")...))
+	meta := ReadEmbedded(path)
+	if !meta.Lyrics.Synced || meta.Lyrics.Lines[0].Text != "先一句" || meta.Lyrics.Lines[0].TimeMs != 1000 {
+		t.Fatalf("同步歌词应按时间排序: %+v", meta.Lyrics.Lines)
+	}
+
+	compressed := filepath.Join(t.TempDir(), "keep.mp3")
+	payload := []byte("KEEPME")
+	frame := make([]byte, 10+len(payload))
+	copy(frame, "TXXX")
+	binary.BigEndian.PutUint32(frame[4:8], uint32(len(payload)))
+	frame[9] = 0x80
+	copy(frame[10:], payload)
+	header := make([]byte, 10)
+	copy(header, "ID3")
+	header[3] = 3
+	n := len(frame)
+	header[6] = byte(n >> 21)
+	header[7] = byte(n >> 14)
+	header[8] = byte(n >> 7)
+	header[9] = byte(n)
+	mustWrite(t, compressed, append(append(header, frame...), []byte("AUDIO")...))
+	if _, err := FillMissingTags(compressed, TagFill{Title: "晴天"}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(compressed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(data, []byte("KEEPME")) || !bytes.Contains(data, []byte("AUDIO")) {
+		t.Fatal("补标签时损坏了压缩帧或音频")
+	}
+	if got := ReadEmbedded(compressed); got.Title != "晴天" {
+		t.Fatalf("标题 = %s", got.Title)
+	}
+}
+
 func gbEncode(text string) ([]byte, int, error) {
 	out, n, err := transform.Bytes(simplifiedchinese.GB18030.NewEncoder(), []byte(text))
 	if err == nil && utf8.Valid(out) {
