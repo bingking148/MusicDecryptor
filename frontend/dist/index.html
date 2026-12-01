@@ -156,7 +156,7 @@
       </section>
 
       <section class="page" id="page-settings">
-        <div class="page-header"><div><div class="eyebrow">PREFERENCES</div><h1>偏好设置</h1><p>配置默认任务行为，保存后自动应用到新任务。</p></div><button class="button primary" id="btnSaveSettings"><svg class="icon"><use href="#i-check"/></svg>保存设置</button></div>
+        <div class="page-header"><div><div class="eyebrow">PREFERENCES</div><h1>偏好设置</h1><p>配置默认任务行为与更新代理，保存后自动生效。</p></div><button class="button primary" id="btnSaveSettings"><svg class="icon"><use href="#i-check"/></svg>保存设置</button></div>
         <div class="settings-layout">
           <section class="panel settings-panel"><div class="settings-heading"><svg class="icon"><use href="#i-folder"/></svg><div><h2>任务默认值</h2><p>每次启动应用时使用这些选项</p></div></div>
             <label class="field"><span class="field-label">默认输出目录</span><div class="input-group"><svg class="icon input-icon"><use href="#i-harddrive"/></svg><input id="setOutput" placeholder="留空则每次手动选择" spellcheck="false"/><button class="input-action" id="btnSetOutput">浏览</button></div></label>
@@ -171,7 +171,13 @@
               <label class="setting-row"><div><strong>解密后询问整理</strong><span>完成卡片上突出“预览整理”，确认后才会复制或移动</span></div><span class="switch"><input type="checkbox" id="setOrganizePrompt"/><i></i></span></label>
             </div>
           </section>
-          <section class="panel appearance-panel"><div class="settings-heading"><svg class="icon"><use href="#i-sun"/></svg><div><h2>外观</h2><p>选择适合工作环境的界面主题</p></div></div><div class="theme-options"><button class="theme-card" data-theme-choice="dark"><span class="theme-preview dark-preview"><i></i><b></b><em></em></span><strong>深色</strong><span>石墨黑</span></button><button class="theme-card" data-theme-choice="light"><span class="theme-preview light-preview"><i></i><b></b><em></em></span><strong>浅色</strong><span>暖灰白</span></button></div><div class="settings-note"><svg class="icon"><use href="#i-info"/></svg><p>设置保存在当前 Windows 用户的应用配置目录中，不会修改 QQ 音乐的任何配置。</p></div></section>
+          <div class="settings-side">
+            <section class="panel appearance-panel"><div class="settings-heading"><svg class="icon"><use href="#i-sun"/></svg><div><h2>外观</h2><p>选择适合工作环境的界面主题</p></div></div><div class="theme-options"><button class="theme-card" data-theme-choice="dark"><span class="theme-preview dark-preview"><i></i><b></b><em></em></span><strong>深色</strong><span>石墨黑</span></button><button class="theme-card" data-theme-choice="light"><span class="theme-preview light-preview"><i></i><b></b><em></em></span><strong>浅色</strong><span>暖灰白</span></button></div><div class="settings-note"><svg class="icon"><use href="#i-info"/></svg><p>设置保存在当前 Windows 用户的应用配置目录中，不会修改 QQ 音乐的任何配置。</p></div></section>
+            <section class="panel update-panel"><div class="settings-heading"><svg class="icon"><use href="#i-download"/></svg><div><h2>检查更新</h2><p>访问 GitHub 时使用的网络代理</p></div></div>
+              <label class="field"><span class="field-label">更新代理</span><div class="input-group"><svg class="icon input-icon"><use href="#i-shield"/></svg><input id="setUpdateProxy" placeholder="http://127.0.0.1:7897" spellcheck="false" autocomplete="off"/><button class="input-action" id="btnClearUpdateProxy" type="button">清空</button></div></label>
+              <div class="settings-note"><svg class="icon"><use href="#i-info"/></svg><p>留空时使用输入框中的灰色地址，检查新版本和下载安装包都会走该代理。填写其他地址并保存后改用你的代理；清空并保存可恢复默认。此设置只影响更新。</p></div>
+            </section>
+          </div>
         </div>
       </section>
 

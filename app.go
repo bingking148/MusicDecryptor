@@ -119,13 +119,32 @@ func (a *App) GetSettings() *engine.Settings {
 	return a.settings
 }
 
-func (a *App) SaveSettings(s *engine.Settings) *engine.Settings {
+func (a *App) SaveSettings(s *engine.Settings) (*engine.Settings, error) {
 	normalized := engine.NormalizeSettings(s)
+	proxy, err := updater.NormalizeProxy(normalized.UpdateProxy)
+	if err != nil {
+		return nil, err
+	}
+	normalized.UpdateProxy = proxy
 	a.mu.Lock()
 	a.settings = normalized
 	a.mu.Unlock()
-	_ = engine.SaveSettings(normalized)
-	return normalized
+	if err := engine.SaveSettings(normalized); err != nil {
+		return nil, fmt.Errorf("设置保存失败：无法写入配置文件")
+	}
+	return normalized, nil
+}
+
+func (a *App) updateClient() *updater.Client {
+	a.mu.Lock()
+	proxy := ""
+	if a.settings != nil {
+		proxy = a.settings.UpdateProxy
+	}
+	a.mu.Unlock()
+	client := updater.DefaultClient()
+	client.Proxy = proxy
+	return client
 }
 
 // ScanFiles 预扫描任务，供前端在解密前检查文件与输出路径。
@@ -183,7 +202,7 @@ func (a *App) CheckForUpdate() (*updater.Result, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	result, err := updater.DefaultClient().Check(ctx, updater.CurrentVersion)
+	result, err := a.updateClient().Check(ctx, updater.CurrentVersion)
 	if err != nil {
 		a.appendLog("warn", err.Error())
 		return nil, err
@@ -210,7 +229,7 @@ func (a *App) InstallUpdate() error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
-	err := updater.Install(ctx, updater.DefaultClient(), updater.CurrentVersion, func(received, total int64) {
+	err := updater.Install(ctx, a.updateClient(), updater.CurrentVersion, func(received, total int64) {
 		if a.ctx != nil {
 			runtime.EventsEmit(a.ctx, "update:progress", map[string]any{
 				"received": received,
