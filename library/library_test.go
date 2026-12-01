@@ -501,6 +501,29 @@ func TestGBKLyricFile(t *testing.T) {
 	}
 }
 
+func TestReplaceFileWhileDestinationOpenFails(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "song.mp3")
+	mustWrite(t, dest, []byte("old"))
+	tmp := dest + ".tagtmp"
+	mustWrite(t, tmp, []byte("new"))
+	held, err := os.Open(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if err := replaceFile(tmp, dest); err == nil {
+		t.Fatal("目标文件仍打开时不应替换成功")
+	}
+	data, err := os.ReadFile(dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != "old" {
+		t.Fatalf("打开期间不应改写目标，实际 %q", data)
+	}
+}
+
 func TestOrganizeCannotEscapeRootOrUseReservedName(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "lib")
 	if err := os.MkdirAll(root, 0o755); err != nil {

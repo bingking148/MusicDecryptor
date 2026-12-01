@@ -3,8 +3,11 @@ package library
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -458,6 +461,11 @@ func rewriteID3(path string, frames []id3Frame, ver byte, audioAt int64) error {
 		os.Remove(tmp)
 		return err
 	}
+	// Windows 不能改名一个仍被打开的文件。必须先关掉读句柄，再替换目标。
+	if err := src.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
 	if err := replaceFile(tmp, path); err != nil {
 		os.Remove(tmp)
 		return err
@@ -466,6 +474,9 @@ func rewriteID3(path string, frames []id3Frame, ver byte, audioAt int64) error {
 }
 
 func replaceFile(tmp, dest string) error {
+	if err := destinationStillOpen(dest); err != nil {
+		return err
+	}
 	if err := os.Rename(tmp, dest); err == nil {
 		return nil
 	}
@@ -479,6 +490,32 @@ func replaceFile(tmp, dest string) error {
 		return err
 	}
 	return os.Remove(bak)
+}
+
+// destinationStillOpen 在 Linux 上挡住「文件还开着就替换」的写法。
+// Windows 会直接拒绝改名；Linux 的 rename 会成功，所以这里单独检查本进程的文件描述符。
+func destinationStillOpen(path string) error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		abs = path
+	}
+	fds, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		return nil
+	}
+	for _, fd := range fds {
+		link, err := os.Readlink(filepath.Join("/proc/self/fd", fd.Name()))
+		if err != nil {
+			continue
+		}
+		if link == path || link == abs {
+			return fmt.Errorf("替换文件前目标仍被本进程打开: %s", path)
+		}
+	}
+	return nil
 }
 
 func id3BytesHas(data []byte) bool {
