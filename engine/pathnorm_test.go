@@ -141,9 +141,20 @@ func TestNormalizeOptionsUsesCanonicalPath(t *testing.T) {
 		t.Fatalf("后续本地路径校验应直接使用规范化结果，得到 %q, %v", got, err)
 	}
 
-	settings := NormalizeSettings(&Settings{OutputDir: `"E：\qq音乐下载\输出"`, Theme: "dark"})
+	settings := NormalizeSettings(&Settings{
+		OutputDir:   `"E：\qq音乐下载\输出"`,
+		LibraryDir:  "  „E：\\音乐\\曲库“ ",
+		PlaylistDir: "  \"E：\\音乐\\歌单\"  ",
+		Theme:       "dark",
+	})
 	if settings.OutputDir != screenshotDir {
 		t.Fatalf("保存的输出目录 = %q", settings.OutputDir)
+	}
+	if settings.LibraryDir != `E:\音乐\曲库` {
+		t.Fatalf("曲库目录 = %q", settings.LibraryDir)
+	}
+	if settings.PlaylistDir != `E:\音乐\歌单` {
+		t.Fatalf("歌单目录 = %q", settings.PlaylistDir)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"musicdecryptor/engine"
+	"musicdecryptor/library"
 	"musicdecryptor/updater"
 )
 
@@ -22,12 +23,15 @@ type App struct {
 	ctx    context.Context
 	assets embed.FS
 
-	mu          sync.Mutex
-	running     bool
-	cancel      context.CancelFunc
-	logLines    []string
-	settings    *engine.Settings
-	qqPathCache *qqPathCache
+	mu             sync.Mutex
+	running        bool
+	cancel         context.CancelFunc
+	logLines       []string
+	settings       *engine.Settings
+	qqPathCache    *qqPathCache
+	catalog        *library.Library
+	sessionOutputs []string
+	historyFile    string
 }
 
 type qqPathCache struct {
@@ -38,7 +42,7 @@ type qqPathCache struct {
 }
 
 func NewApp(engineAssets embed.FS) *App {
-	return &App{assets: engineAssets}
+	return &App{assets: engineAssets, catalog: library.New()}
 }
 
 func (a *App) startup(ctx context.Context) {
@@ -116,9 +120,12 @@ func (a *App) GetSettings() *engine.Settings {
 }
 
 func (a *App) SaveSettings(s *engine.Settings) *engine.Settings {
-	a.settings = engine.NormalizeSettings(s)
-	_ = engine.SaveSettings(a.settings)
-	return a.settings
+	normalized := engine.NormalizeSettings(s)
+	a.mu.Lock()
+	a.settings = normalized
+	a.mu.Unlock()
+	_ = engine.SaveSettings(normalized)
+	return normalized
 }
 
 // ScanFiles 预扫描任务，供前端在解密前检查文件与输出路径。
@@ -293,6 +300,13 @@ func (a *App) StartDecrypt(opts engine.Options) error {
 				summary.Success, summary.Skipped, summary.Failed, float64(summary.ElapsedMs)/1000))
 		}
 		emit("summary", summary)
+		if summary != nil && summary.Success > 0 {
+			a.rememberOutput(opts.OutputDir)
+			go func() {
+				view := a.publishLibrary("decrypt")
+				logf("info", fmt.Sprintf("曲库已更新，共 %d 首", len(view.Tracks)))
+			}()
+		}
 	}()
 
 	return nil
