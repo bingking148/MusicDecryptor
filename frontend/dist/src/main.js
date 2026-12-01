@@ -7,7 +7,7 @@ const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => Array.from(document.querySelectorAll(selector));
 
 const STATUS_LABELS = { pending: "待处理", running: "解密中", success: "已完成", skipped: "已跳过", failed: "失败" };
-const PAGE_LABELS = { home: "工作台", history: "任务记录", settings: "偏好设置", about: "关于与诊断" };
+const PAGE_LABELS = { home: "工作台", library: "曲库", playlists: "歌单", history: "任务记录", settings: "偏好设置", about: "关于与诊断" };
 const HISTORY_KEY = "musicDecryptor.taskHistory.v1";
 const RECENT_KEY = "musicDecryptor.recentPaths.v1";
 const state = {
@@ -35,6 +35,7 @@ const state = {
   update: null,
   updateDismissed: false,
   updating: false,
+  page: "home",
 };
 
 window.addEventListener("DOMContentLoaded", async () => {
@@ -48,6 +49,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   renderRecentPaths();
   await loadSettings();
   await refreshEnvironment();
+  if (window.musicLibrary) {
+    await window.musicLibrary.start({ $, $$, app, rt, toast, esc, fmtSize, normalizeUserPath, errorText });
+  }
   window.setInterval(refreshEnvironment, 6000);
   checkForUpdate(false);
 });
@@ -65,6 +69,7 @@ function bindNavigation() {
 }
 
 function navigate(page) {
+  state.page = page;
   $$(".nav-item").forEach((button) => button.classList.toggle("active", button.dataset.page === page));
   $$(".page").forEach((section) => section.classList.toggle("active", section.id === `page-${page}`));
   $("#titlebarPage").textContent = PAGE_LABELS[page] || "工作台";
@@ -72,6 +77,7 @@ function navigate(page) {
   if (page === "history") renderHistory();
   if (page === "about") refreshEnvironment();
   if (page === "home") renderFiles();
+  if (window.musicLibrary) window.musicLibrary.onPage(page);
 }
 
 // ---------- Controls ----------
@@ -140,7 +146,12 @@ function bindDropzone() {
   ["dragleave", "drop"].forEach((name) => zone.addEventListener(name, () => zone.classList.remove("drag-over")));
   rt.OnFileDrop(async (_x, _y, paths) => {
     zone.classList.remove("drag-over");
-    if (!paths || !paths.length || state.running) return;
+    if (!paths || !paths.length) return;
+    if (window.musicLibrary && window.musicLibrary.wantsDrop()) {
+      await window.musicLibrary.importDrop(paths);
+      return;
+    }
+    if (state.running) return;
     try {
       const directory = await app.ResolveDropPath(paths[0]);
       if (!directory) return toast("warn", "无法读取拖入内容", "请改为使用“选择文件夹”。");
@@ -188,6 +199,9 @@ async function loadSettings() {
     setTheme(settings.theme || "dark", false);
     const outputDir = normalizeUserPath(settings.outputDir || "");
     $("#setOutput").value = outputDir;
+    $("#setLibrary").value = normalizeUserPath(settings.libraryDir || "");
+    $("#setPlaylist").value = normalizeUserPath(settings.playlistDir || "");
+    $("#setOrganizePrompt").checked = !!settings.organizePrompt;
     $("#setRecursive").checked = settings.recursive ?? true;
     $("#setSkipExisting").checked = settings.skipExisting ?? true;
     $("#setKeepStructure").checked = settings.keepStructure ?? true;
@@ -213,6 +227,9 @@ async function saveSettings(showToast) {
     autoFixExt: $("#setAutoFixExt").checked,
     openOnComplete: $("#setOpenOnComplete").checked,
     theme: state.theme,
+    libraryDir: cleanPathInput($("#setLibrary")),
+    playlistDir: cleanPathInput($("#setPlaylist")),
+    organizePrompt: $("#setOrganizePrompt").checked,
   };
   try {
     state.settings = await app.SaveSettings(payload);
@@ -223,6 +240,7 @@ async function saveSettings(showToast) {
       $("#optAutoFixExt").checked = payload.autoFixExt;
       if (!normalizeUserPath($("#inpOutput").value)) $("#inpOutput").value = payload.outputDir;
     }
+    if (window.musicLibrary) window.musicLibrary.onSettingsSaved();
     if (showToast) toast("ok", "设置已保存", "新任务将使用这些默认选项。");
   } catch (error) {
     toast("bad", "设置保存失败", errorText(error));
@@ -552,6 +570,7 @@ function onSummary(summary) {
     toast("ok", "解密完成", `成功 ${data.success || 0} · 跳过 ${data.skipped || 0} · 失败 0`);
   }
   recordHistory(data);
+  if (window.musicLibrary) window.musicLibrary.onDecryptFinished(data, allItems());
   if (!data.cancelled && !data.failed && state.settings?.openOnComplete && (data.success || 0) > 0) {
     app.OpenDirectory(normalizeUserPath(state.currentOptions?.outputDir || $("#inpOutput").value));
   }

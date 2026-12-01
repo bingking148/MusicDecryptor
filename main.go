@@ -27,7 +27,8 @@ func main() {
 		MinHeight: 700,
 		Frameless: true,
 		AssetServer: &assetserver.Options{
-			Assets: assets,
+			Assets:  assets,
+			Handler: app.MediaHandler(),
 		},
 		BackgroundColour: &options.RGBA{R: 16, G: 18, B: 15, A: 255},
 		DragAndDrop: &options.DragAndDrop{

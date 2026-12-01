@@ -26,6 +26,9 @@ type Settings struct {
 	AutoFixExt     bool   `json:"autoFixExt"`
 	OpenOnComplete bool   `json:"openOnComplete"`
 	Theme          string `json:"theme"`
+	LibraryDir     string `json:"libraryDir"`
+	PlaylistDir    string `json:"playlistDir"`
+	OrganizePrompt bool   `json:"organizePrompt"`
 }
 
 func defaultSettings() *Settings {
@@ -82,6 +85,8 @@ func NormalizeSettings(s *Settings) *Settings {
 		s.Theme = d.Theme
 	}
 	s.OutputDir = NormalizeUserPath(s.OutputDir)
+	s.LibraryDir = NormalizeUserPath(s.LibraryDir)
+	s.PlaylistDir = NormalizeUserPath(s.PlaylistDir)
 	return s
 }
 

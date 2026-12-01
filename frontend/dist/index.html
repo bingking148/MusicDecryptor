@@ -37,6 +37,12 @@
     <symbol id="i-harddrive" viewBox="0 0 24 24"><path d="M4 14h16v6H4zM5 14l2-8h10l2 8M16 17h.1"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6zM8.5 12l2.2 2.2 4.8-5"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M14 7l5 5-5 5"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M6 6v12M18 6 8 12l10 6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M18 6v12M6 6l10 6L6 18"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 10v4h3l5 4V6L7 10zM16 9.5a3.5 3.5 0 0 1 0 5"/></symbol>
+    <symbol id="i-lyrics" viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4 7h.1M4 12h.1M4 17h.1"/></symbol>
   </svg>
 
   <header class="titlebar" style="--wails-draggable:drag">
@@ -60,6 +66,8 @@
       <nav class="nav" aria-label="主导航">
         <span class="nav-caption">工作区</span>
         <button class="nav-item active" data-page="home"><svg class="icon"><use href="#i-home"/></svg><span>工作台</span><span class="nav-index">01</span></button>
+        <button class="nav-item" data-page="library"><svg class="icon"><use href="#i-music"/></svg><span>曲库</span><span class="nav-count" id="libraryCount" hidden>0</span></button>
+        <button class="nav-item" data-page="playlists"><svg class="icon"><use href="#i-list"/></svg><span>歌单</span></button>
         <button class="nav-item" data-page="history"><svg class="icon"><use href="#i-history"/></svg><span>任务记录</span><span class="nav-count" id="historyCount" hidden>0</span></button>
         <span class="nav-caption nav-caption-second">应用</span>
         <button class="nav-item" data-page="settings"><svg class="icon"><use href="#i-settings"/></svg><span>偏好设置</span></button>
@@ -75,6 +83,7 @@
       </div>
     </aside>
 
+    <div class="workspace">
     <main class="main">
       <section class="page active" id="page-home">
         <div class="page-header">
@@ -151,12 +160,15 @@
         <div class="settings-layout">
           <section class="panel settings-panel"><div class="settings-heading"><svg class="icon"><use href="#i-folder"/></svg><div><h2>任务默认值</h2><p>每次启动应用时使用这些选项</p></div></div>
             <label class="field"><span class="field-label">默认输出目录</span><div class="input-group"><svg class="icon input-icon"><use href="#i-harddrive"/></svg><input id="setOutput" placeholder="留空则每次手动选择" spellcheck="false"/><button class="input-action" id="btnSetOutput">浏览</button></div></label>
+            <label class="field library-field"><span class="field-label">曲库目录</span><div class="input-group"><svg class="icon input-icon"><use href="#i-music"/></svg><input id="setLibrary" placeholder="留空则同时查看默认输出目录" spellcheck="false"/><button class="input-action" id="btnSetLibrary" type="button">浏览</button></div></label>
+            <label class="field library-field"><span class="field-label">歌单目录</span><div class="input-group"><svg class="icon input-icon"><use href="#i-list"/></svg><input id="setPlaylist" placeholder="用文件夹保存 M3U，便于导入导出" spellcheck="false"/><button class="input-action" id="btnSetPlaylist" type="button">浏览</button></div></label>
             <div class="settings-options">
               <label class="setting-row"><div><strong>包含子目录</strong><span>递归扫描来源目录下的所有层级</span></div><span class="switch"><input type="checkbox" id="setRecursive" checked/><i></i></span></label>
               <label class="setting-row"><div><strong>跳过已存在文件</strong><span>避免覆盖输出目录中的同名音频</span></div><span class="switch"><input type="checkbox" id="setSkipExisting" checked/><i></i></span></label>
               <label class="setting-row"><div><strong>保留目录结构</strong><span>按来源目录层级组织输出文件</span></div><span class="switch"><input type="checkbox" id="setKeepStructure" checked/><i></i></span></label>
               <label class="setting-row"><div><strong>识别真实音频格式</strong><span>根据文件头自动修正扩展名</span></div><span class="switch"><input type="checkbox" id="setAutoFixExt" checked/><i></i></span></label>
               <label class="setting-row"><div><strong>完成后打开输出目录</strong><span>任务成功结束后自动打开文件资源管理器</span></div><span class="switch"><input type="checkbox" id="setOpenOnComplete"/><i></i></span></label>
+              <label class="setting-row"><div><strong>解密后询问整理</strong><span>完成卡片上突出“预览整理”，确认后才会复制或移动</span></div><span class="switch"><input type="checkbox" id="setOrganizePrompt"/><i></i></span></label>
             </div>
           </section>
           <section class="panel appearance-panel"><div class="settings-heading"><svg class="icon"><use href="#i-sun"/></svg><div><h2>外观</h2><p>选择适合工作环境的界面主题</p></div></div><div class="theme-options"><button class="theme-card" data-theme-choice="dark"><span class="theme-preview dark-preview"><i></i><b></b><em></em></span><strong>深色</strong><span>石墨黑</span></button><button class="theme-card" data-theme-choice="light"><span class="theme-preview light-preview"><i></i><b></b><em></em></span><strong>浅色</strong><span>暖灰白</span></button></div><div class="settings-note"><svg class="icon"><use href="#i-info"/></svg><p>设置保存在当前 Windows 用户的应用配置目录中，不会修改 QQ 音乐的任何配置。</p></div></section>
@@ -171,7 +183,90 @@
         </div>
         <section class="panel usage-panel"><h2>使用前提与合理用途</h2><div class="usage-grid"><div><span>01</span><p>Windows 10 / 11，已安装并启动 QQ 音乐桌面客户端。</p></div><div><span>02</span><p>仅处理你合法获得的音频，例如个人备份与设备间迁移。</p></div><div><span>03</span><p>请勿用于未授权传播或分发。引擎基于 Frida，感谢原项目贡献者。</p></div></div></section>
       </section>
+
+      <section class="page" id="page-library">
+        <div class="page-header">
+          <div><div class="eyebrow">LOCAL LIBRARY</div><h1>本地曲库</h1><p>播放解密得到的歌曲，以及你指定文件夹中的音频。</p></div>
+          <div class="header-actions">
+            <button class="button secondary" id="btnLibraryOrganize" type="button"><svg class="icon"><use href="#i-folder"/></svg>整理到艺术家/专辑</button>
+            <button class="button secondary" id="btnLibraryFolder" type="button"><svg class="icon"><use href="#i-folder"/></svg>选择曲库目录</button>
+            <button class="button secondary" id="btnLibraryOpen" type="button"><svg class="icon"><use href="#i-open"/></svg>打开目录</button>
+          </div>
+        </div>
+        <div class="library-roots" id="libraryRoots">正在读取曲库…</div>
+        <section class="panel library-panel">
+          <div class="files-heading">
+            <div class="files-title"><span class="section-number">01</span><h2>曲目</h2><span class="count-badge" id="libraryCountBadge">0</span></div>
+            <div class="file-tools">
+              <label class="search-box"><svg class="icon"><use href="#i-search"/></svg><input id="librarySearch" placeholder="搜索歌曲、歌手或专辑" spellcheck="false"/></label>
+              <select id="librarySort" class="select-control" aria-label="曲目排序"><option value="title">按标题</option><option value="artist">按艺术家</option><option value="album">按专辑</option><option value="name">按文件名</option></select>
+              <button class="icon-btn" id="btnLibraryRefresh" title="重新扫描" type="button"><svg class="icon"><use href="#i-refresh"/></svg></button>
+            </div>
+          </div>
+          <div class="track-scroll" id="libraryList"></div>
+        </section>
+      </section>
+
+      <section class="page" id="page-playlists">
+        <div class="page-header">
+          <div><div class="eyebrow">PLAYLISTS</div><h1>歌单</h1><p>文件夹就是分组。导入导出都使用这些文件夹里的标准 M3U。</p></div>
+          <div class="header-actions">
+            <button class="button secondary" id="btnPlaylistDir" type="button">选择歌单目录</button>
+            <button class="button secondary" id="btnPlaylistImport" type="button">导入文件夹</button>
+            <button class="button secondary" id="btnPlaylistExport" type="button">导出 M3U</button>
+            <button class="button secondary" id="btnPlaylistExportCopy" type="button">导出并复制音频</button>
+          </div>
+        </div>
+        <div class="library-roots" id="playlistNotice">歌单目录还没有设置</div>
+        <section class="panel daily-panel">
+          <div class="files-heading"><div class="files-title"><span class="section-number">01</span><h2>今日推荐</h2></div><div class="header-actions"><button class="button secondary compact" id="btnDailyPlay" type="button">播放</button><button class="button secondary compact" id="btnDailySave" type="button">保存为歌单</button></div></div>
+          <div class="daily-list" id="dailyList"></div>
+        </section>
+        <div class="playlist-layout">
+          <section class="panel playlist-tree-panel">
+            <div class="files-heading"><div class="files-title"><span class="section-number">02</span><h2>文件夹</h2></div><div class="header-actions"><button class="button secondary compact" id="btnGroupCreate" type="button">新建分组</button><button class="button secondary compact" id="btnPlaylistCreate" type="button">新建歌单</button></div></div>
+            <div class="track-scroll" id="playlistTree"></div>
+          </section>
+          <section class="panel playlist-track-panel">
+            <div class="files-heading"><div class="files-title"><span class="section-number">03</span><h2 id="playlistHeading">曲目</h2></div><button class="button secondary compact" id="btnPlaylistPlay" type="button">播放歌单</button></div>
+            <div class="track-scroll" id="playlistTracks"></div>
+          </section>
+        </div>
+      </section>
     </main>
+    <section class="lyrics-drawer" id="lyricsDrawer" hidden>
+      <div class="lyrics-drawer-head"><strong>歌词</strong><span id="lyricsSource" class="panel-meta"></span><button class="icon-btn" id="btnCloseLyrics" type="button" title="关闭歌词"><svg class="icon"><use href="#i-chevron"/></svg></button></div>
+      <div class="lyrics-scroll" id="drawerLyrics"></div>
+    </section>
+    <footer class="player-bar" id="playerBar">
+      <div class="player-track">
+        <div class="player-cover" id="playerCover"><svg class="icon"><use href="#i-music"/></svg></div>
+        <div class="player-meta"><strong id="playerTitle">未在播放</strong><span id="playerArtist">在曲库中选择一首歌曲</span></div>
+      </div>
+      <div class="player-center">
+        <div class="player-transport">
+          <button class="icon-btn player-skip" id="btnPrev" type="button" aria-label="上一首" disabled><svg class="icon"><use href="#i-prev"/></svg></button>
+          <button class="player-play" id="btnPlay" type="button" aria-label="播放" disabled><svg class="icon"><use id="playIcon" href="#i-play"/></svg></button>
+          <button class="icon-btn player-skip" id="btnNext" type="button" aria-label="下一首" disabled><svg class="icon"><use href="#i-next"/></svg></button>
+          <span class="player-queue" id="playerQueue" hidden></span>
+        </div>
+        <div class="player-seek">
+          <span id="playerTime">0:00</span>
+          <input id="playerSeek" type="range" min="0" max="0" value="0" step="0.1" disabled aria-label="播放进度">
+          <span id="playerDuration">0:00</span>
+        </div>
+      </div>
+      <div class="player-side">
+        <canvas id="vizCanvas" class="viz-canvas" width="88" height="28" aria-hidden="true"></canvas>
+        <button class="text-toggle" id="btnViz" type="button" aria-pressed="false">律动</button>
+        <button class="text-toggle" id="btnLyrics" type="button" aria-pressed="false">歌词</button>
+        <button class="text-toggle" id="btnPoster" type="button" disabled>海报</button>
+        <button class="text-toggle" id="btnAddPlaylist" type="button" disabled>加入</button>
+        <label class="player-volume"><svg class="icon"><use href="#i-volume"/></svg><input id="playerVolume" type="range" min="0" max="100" value="80" aria-label="音量"></label>
+      </div>
+      <audio id="playerAudio" preload="metadata"></audio>
+    </footer>
+    </div>
   </div>
   <div class="task-dialog-backdrop" id="taskDialog" hidden>
     <div class="task-dialog" role="dialog" aria-modal="true" aria-labelledby="taskDialogTitle" aria-describedby="taskDialogText">
@@ -184,9 +279,62 @@
       </div>
     </div>
   </div>
+  <div class="task-dialog-backdrop" id="doneDialog" hidden>
+    <div class="task-dialog done-card" role="dialog" aria-modal="true" aria-labelledby="doneTitle">
+      <div class="eyebrow">FINISHED</div>
+      <h2 id="doneTitle">解密完成</h2>
+      <div class="done-metrics"><div><span>成功</span><strong id="doneSuccess">0</strong></div><div><span>失败</span><strong id="doneFailed">0</strong></div><div><span>跳过</span><strong id="doneSkipped">0</strong></div></div>
+      <p id="doneDuration"></p>
+      <p id="doneFormats" class="done-formats"></p>
+      <div class="done-covers" id="doneCovers"></div>
+      <div class="task-dialog-actions">
+        <button class="button primary" id="btnDoneLibrary" type="button">打开曲库</button>
+        <button class="button secondary" id="btnDoneOrganize" type="button">整理到曲库</button>
+        <button class="button secondary" id="btnDoneClose" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+  <div class="task-dialog-backdrop" id="organizeDialog" hidden>
+    <div class="task-dialog organize-card" role="dialog" aria-modal="true" aria-labelledby="organizeTitle">
+      <h2 id="organizeTitle">整理预览</h2>
+      <p id="organizeSummary"></p>
+      <div class="organize-options">
+        <button class="button primary" id="btnOrganizeCopy" type="button">复制</button>
+        <button class="button secondary" id="btnOrganizeMove" type="button">移动</button>
+        <label class="check-option"><input type="checkbox" id="organizeFill" checked><span class="checkmark"><svg class="icon"><use href="#i-check"/></svg></span><span>补全缺失的标题、艺术家和封面</span></label>
+      </div>
+      <div class="organize-list" id="organizeList"></div>
+      <div class="task-dialog-actions">
+        <button class="button primary" id="btnOrganizeApply" type="button">确认整理</button>
+        <button class="button secondary" id="btnOrganizeCancel" type="button">取消</button>
+      </div>
+    </div>
+  </div>
+  <div class="task-dialog-backdrop" id="posterDialog" hidden>
+    <div class="task-dialog poster-card" role="dialog" aria-modal="true" aria-labelledby="posterTitle">
+      <h2 id="posterTitle">歌词海报</h2>
+      <canvas id="posterCanvas" width="720" height="1120"></canvas>
+      <div class="task-dialog-actions">
+        <button class="button primary" id="btnPosterSave" type="button">保存图片</button>
+        <button class="button secondary" id="btnPosterClose" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+  <div class="task-dialog-backdrop" id="nameDialog" hidden>
+    <div class="task-dialog" role="dialog" aria-modal="true" aria-labelledby="nameDialogTitle">
+      <h2 id="nameDialogTitle">名称</h2>
+      <label class="field"><span class="field-label">名称</span><div class="input-group"><input id="nameDialogInput" spellcheck="false"></div></label>
+      <div class="task-dialog-actions">
+        <button class="button primary" id="nameDialogOk" type="button">确定</button>
+        <button class="button secondary" id="nameDialogCancel" type="button">取消</button>
+      </div>
+    </div>
+  </div>
   <div class="toasts" id="toasts" aria-live="polite"></div>
   <script src="src/file-window.js"></script>
   <script src="src/pathnorm.js"></script>
+  <script src="src/lyrics-index.js"></script>
+  <script src="src/library.js"></script>
   <script src="src/main.js"></script>
 </body>
 </html>
